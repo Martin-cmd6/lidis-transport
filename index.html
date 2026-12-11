@@ -662,7 +662,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "11/12/2026 15h11";
+const VERSION_APPLI = "11/12/2026 15h12";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -703,8 +703,7 @@ function ecranAdmin(onglet){
   app.append(page);
   page.append(el("div", { class:"onglets" },
     el("button", { class: onglet === "tournees" ? "actif" : "", onclick: () => ecranAdmin("tournees") }, "Tournées"),
-    el("button", { class: onglet === "chauffeurs" ? "actif" : "", onclick: () => ecranAdmin("chauffeurs") }, "Chauffeurs"),
-    el("button", { onclick: () => { ecranTournee(); rafraichir(); } }, "Ma tournée")));
+    el("button", { class: onglet === "chauffeurs" ? "actif" : "", onclick: () => ecranAdmin("chauffeurs") }, "Chauffeurs")));
   const corps = el("div", {}, el("div", { class:"attente-globale" }, el("div", { class:"rond" }), "Chargement…"));
   page.append(corps);
   if (onglet === "chauffeurs") adminChauffeurs(corps); else adminTournees(corps);
