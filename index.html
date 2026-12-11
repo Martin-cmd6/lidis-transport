@@ -28,6 +28,8 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--fond);color:var(--encre);font-family:var(--police);font-size:17px;line-height:1.35}
 body{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+
+.code-client{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:var(--accent-doux);color:var(--accent);font-size:.75em;font-weight:700;vertical-align:2px;white-space:nowrap}
 #pied{font-size:13px;color:var(--encre-3);text-align:center;padding:22px 16px 0;line-height:1.6}
 #pied b{color:var(--encre-2,#48606B);font-weight:600}
 button{font:inherit;color:inherit}
@@ -399,7 +401,7 @@ function ecranTournee(){
       page.append(el("button", { class:"arret " + cls, onclick: () => ouvrirClient(t, a) },
         el("div", { class:"num" }, e.cle === "signe" ? "✓" : String(i + 1)),
         el("div", { class:"txt" },
-          el("div", { class:"client" }, a.nom || a.code),
+          el("div", { class:"client" }, a.nom || a.code, a.nom && a.code ? el("span", { class:"code-client" }, a.code) : null),
           el("div", { class:"ville" }, [a.cp, a.ville].filter(Boolean).join(" ")),
           txtEtat),
         a.heure ? el("div", { class:"heure" }, a.heure) : null));
@@ -435,7 +437,7 @@ function ecranClient(date, noTournee, code, rafraichissement){
   const adresse = [a.adresse, [a.cp, a.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const destination = a.lat && a.lon ? a.lat + "," + a.lon : adresse;
   page.append(el("div", { class:"carte" },
-    el("div", { class:"fiche-nom" }, a.nom),
+    el("div", { class:"fiche-nom" }, a.nom, a.code ? el("span", { class:"code-client" }, a.code) : null),
     el("div", { class:"fiche-adr" }, adresse || "Adresse non renseignée"),
     a.horaires ? el("div", { class:"note", style:"margin-top:6px" }, "🕒 " + a.horaires) : null,
     el("div", { class:"liens" },
@@ -662,7 +664,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "11/12/2026 15h12";
+const VERSION_APPLI = "11/12/2026 15h14";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -761,7 +763,7 @@ async function adminTournees(corps){
       const preuves = a.preuves || [];
       liste.append(el("div", { class:"mini-arret " + e },
         el("div", { class:"num" }, e === "signe" ? "✓" : String(i + 1)),
-        el("div", { class:"txt" }, el("b", {}, a.nom || a.code),
+        el("div", { class:"txt" }, el("b", {}, a.nom || a.code), a.nom && a.code ? el("span", { class:"code-client" }, a.code) : null,
           el("span", { class: "etat " + (e === "signe" ? "ok" : e === "ferme" ? "attention" : "attente") },
             e === "afaire" ? [a.cp, a.ville].filter(Boolean).join(" ") || "À faire"
               : preuves.map(p => (/signature/i.test(p.type) ? "Signé" + (p.signataire ? " par " + p.signataire : "") : "Fermé (photo)") + (p.heure ? " à " + p.heure : "")).join(" · "))),
@@ -818,6 +820,16 @@ async function adminChauffeurs(corps){
   if (vue.nom !== "admin" || vue.onglet !== "chauffeurs") return;
   corps.innerHTML = "";
   const recharger = () => ecranAdmin("chauffeurs");
+  // demande un code : null = annulé, "" = au hasard, sinon 4 chiffres
+  const demanderCode = texte => {
+    for (;;){
+      const v = prompt(texte, "");
+      if (v === null) return null;
+      const t = v.trim();
+      if (t === "" || /^\d{4}$/.test(t)) return t;
+      alert("Le code doit faire exactement 4 chiffres.");
+    }
+  };
   const modifier = async (cible, champ, valeur, message) => {
     try{
       const x = await appelAdmin("modifier", { cible, champ, valeur });
@@ -832,18 +844,21 @@ async function adminChauffeurs(corps){
   // ajouter
   const prenom = el("input", { class:"champ", placeholder:"Prénom", autocomplete:"off" });
   const depot = el("input", { class:"champ", placeholder:"Dépôt (facultatif)", autocomplete:"off", style:"margin-top:8px" });
+  const codeChoisi = el("input", { class:"champ", placeholder:"Code à 4 chiffres (vide = au hasard)", inputmode:"numeric", maxlength:"4", autocomplete:"off", style:"margin-top:8px" });
   const ajouter = el("button", { class:"bouton", style:"margin-top:10px" }, "＋ Ajouter");
   ajouter.onclick = async () => {
     if (!prenom.value.trim()){ toast("Indique un prénom.", true); return; }
+    const cc = codeChoisi.value.trim();
+    if (cc && !/^\d{4}$/.test(cc)){ toast("Le code doit faire 4 chiffres.", true); return; }
     ajouter.disabled = true;
     try{
-      const x = await appelAdmin("ajouter", { cible: prenom.value.trim(), depot: depot.value.trim() });
+      const x = await appelAdmin("ajouter", { cible: prenom.value.trim(), depot: depot.value.trim(), code: cc });
       alert(x.prenom + " est ajouté.\n\nSon code : " + x.code + "\n\nIl se connecte avec son prénom et ce code.");
       recharger();
     }catch(e){ erreurAdmin(e); ajouter.disabled = false; }
   };
-  corps.append(el("div", { class:"carte" }, el("div", { class:"titre" }, "Ajouter une personne"), prenom, depot, ajouter,
-    el("div", { class:"note", style:"margin-top:8px" }, "Un code à 4 chiffres est tiré au hasard. Les chauffeurs envoyés depuis le side project sont aussi ajoutés tout seuls.")));
+  corps.append(el("div", { class:"carte" }, el("div", { class:"titre" }, "Ajouter une personne"), prenom, depot, codeChoisi, ajouter,
+    el("div", { class:"note", style:"margin-top:8px" }, "Choisis un code à 4 chiffres, ou laisse vide pour un code tiré au hasard. Les chauffeurs envoyés depuis le side project sont aussi ajoutés tout seuls.")));
 
   const actifs = r.chauffeurs.filter(c => c.actif).length, admins = r.chauffeurs.filter(c => c.role === "admin").length;
   corps.append(el("div", { class:"note", style:"margin:0 2px 10px" }, actifs + " actif" + (actifs > 1 ? "s" : "") + " · " + admins + " administrateur" + (admins > 1 ? "s" : "") + ". Les codes ne sont visibles que par les administrateurs."));
@@ -859,8 +874,9 @@ async function adminChauffeurs(corps){
       el("div", {}, el("span", { class:"note" }, "Code "), el("span", { class:"code-pin" }, c.code || "—")),
       el("div", { class:"ch-actions" },
         el("button", { class:"petit-bouton neutre", onclick: () => {
-          if (confirm("Donner un nouveau code à " + c.prenom + " ? " + (moi ? "Tu devras te reconnecter." : "Son téléphone sera déconnecté."))) modifier(c.prenom, "code");
-        } }, "Nouveau code"),
+          const v = demanderCode("Nouveau code de " + c.prenom + " (4 chiffres).\nLaisse vide pour un code au hasard.\n" + (moi ? "Tu devras te reconnecter avec." : "Son téléphone sera déconnecté."));
+          if (v !== null) modifier(c.prenom, "code", v);
+        } }, "Changer le code"),
         moi ? null : el("button", { class:"petit-bouton neutre", onclick: () => {
           if (c.role === "admin"){ if (confirm("Retirer les droits d'administrateur à " + c.prenom + " ?")) modifier(c.prenom, "role", "chauffeur", c.prenom + " n'est plus administrateur."); }
           else if (confirm("Donner les droits d'administrateur à " + c.prenom + " ?\n\nIl pourra voir toutes les tournées, changer les chauffeurs, voir les codes et les preuves.")) modifier(c.prenom, "role", "admin", c.prenom + " est administrateur.");
@@ -939,12 +955,12 @@ function demo(action, d){
       if (d.op === "chauffeurs") return { ok:true, chauffeurs: E.chauffeurs.slice().sort((x, y) => (y.actif - x.actif) || x.prenom.localeCompare(y.prenom, "fr")) };
       if (d.op === "ajouter"){
         if (trouver(d.cible)) throw new Error(d.cible + " existe déjà.");
-        const n = { prenom:d.cible, code:String(1000 + Math.floor(Math.random() * 9000)), depot:d.depot || "", actif:true, role:"chauffeur" };
+        const n = { prenom:d.cible, code:/^\d{4}$/.test(d.code || "") ? d.code : String(1000 + Math.floor(Math.random() * 9000)), depot:d.depot || "", actif:true, role:"chauffeur" };
         E.chauffeurs.push(n); garder(); return { ok:true, prenom:n.prenom, code:n.code };
       }
       if (d.op === "modifier"){
         const x = trouver(d.cible), moi = x === c;
-        if (d.champ === "code"){ x.code = String(1000 + Math.floor(Math.random() * 9000)); garder(); return { ok:true, code:x.code, soiMeme:moi }; }
+        if (d.champ === "code"){ x.code = /^\d{4}$/.test(d.valeur || "") ? d.valeur : String(1000 + Math.floor(Math.random() * 9000)); garder(); return { ok:true, code:x.code, soiMeme:moi }; }
         if (d.champ === "actif"){ if (moi && !d.valeur) throw new Error("Tu ne peux pas te désactiver toi-même."); x.actif = !!d.valeur; }
         if (d.champ === "role"){ if (moi) throw new Error("Tu ne peux pas retirer tes propres droits."); x.role = d.valeur === "admin" ? "admin" : "chauffeur"; }
         garder(); return { ok:true };
