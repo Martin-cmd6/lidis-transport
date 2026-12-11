@@ -1,6 +1,6 @@
-// Mode hors ligne de l'appli LIDIS Chauffeurs — version 20261211-1540
+// Mode hors ligne de l'appli LIDIS Chauffeurs — version 20261211-1544
 // L'écran de l'appli est gardé dans le téléphone ; les échanges avec le programme Google ne passent pas par ici.
-const CACHE = "lidis-chauffeurs-20261211-1540";
+const CACHE = "lidis-chauffeurs-20261211-1544";
 const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icones/icone-192.png", "icones/icone-512.png", "icones/apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {

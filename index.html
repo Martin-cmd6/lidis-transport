@@ -78,6 +78,9 @@ button{font:inherit;color:inherit}
 .fin-merci h2{margin:6px 0 4px;color:var(--accent);font-size:24px}
 .fin-merci p{margin:0;color:var(--encre-2)}
 .fin-demain p{margin:6px 0 10px}
+.ch-reglages{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--trait)}
+.ch-reglages label{font-size:12px;color:var(--encre-3);font-weight:600}
+.ch-reglages .choix{margin:4px 0 0;font-size:15px}
 .pave button.ok{background:var(--accent);color:#fff;font-size:20px;font-weight:700}
 .pave button.ok:active{background:var(--accent-encre)}
 .pave button.ok:disabled{opacity:.6}
@@ -301,7 +304,7 @@ function ecranCode(prenom){
     envoi = true; btnOk.disabled = true; btnOk.textContent = "…";
     try{
       const r = await appel("connexion", { prenom, code });
-      session = { prenom: r.prenom, jeton: r.jeton, admin: !!r.admin };
+      session = { prenom: r.prenom, jeton: r.jeton, admin: !!r.admin, role: r.role || (r.admin ? "admin" : "chauffeur") };
       ecrire(CLE_SESSION, session);
       donnees = null; ecrire(CLE_CACHE, null);
       if (session.admin){
@@ -388,12 +391,12 @@ function etatArret(t, a){
 
 /* ---------- dépôts LIDIS : la tournée finit toujours par le retour au dépôt ---------- */
 const DEPOTS = [
-  { mots:/hautefort/i, nom:"Dépôt LIDIS Hautefort", adresse:"Hautefort (24390)", lat:45.2597, lon:1.1483 },
-  { mots:/beychac|bordeaux/i, nom:"Dépôt LIDIS Bordeaux", adresse:"Beychac-et-Caillau (33750)", lat:44.8703, lon:-0.3661 },
-  { mots:/montauban|toulouse/i, nom:"Dépôt LIDIS Montauban", adresse:"Montauban (82000)", lat:44.0181, lon:1.3550 },
-  { mots:/paris/i, nom:"Dépôt LIDIS Paris", adresse:"LIDIS Paris" },
-  { mots:/lyon/i, nom:"Dépôt LIDIS Lyon", adresse:"LIDIS Lyon" },
-  { mots:/marseille/i, nom:"Dépôt LIDIS Marseille", adresse:"LIDIS Marseille" }];
+  { mots:/hautefort/i, nom:"LIDIS Hautefort", adresse:"520 avenue de l'Europe, 24390 Hautefort" },
+  { mots:/beychac|bordeaux/i, nom:"LIDIS Bordeaux", adresse:"ZA du Bos Plan, 33750 Beychac-et-Caillau" },
+  { mots:/montauban|toulouse/i, nom:"LIDIS Montauban", adresse:"130 avenue de Belgique, 82000 Montauban" },
+  { mots:/paris/i, nom:"LIDIS Paris", adresse:"LIDIS Paris" },
+  { mots:/lyon/i, nom:"LIDIS Lyon", adresse:"LIDIS Lyon" },
+  { mots:/marseille/i, nom:"LIDIS Marseille", adresse:"LIDIS Marseille" }];
 function depotDe(t){
   const texte = (t && t.depot) || (donnees && donnees.depot) || "";
   return DEPOTS.find(d => d.mots.test(texte)) || (texte ? { nom:"Dépôt " + texte, adresse:texte } : null);
@@ -810,7 +813,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "11/12/2026 15h40";
+const VERSION_APPLI = "11/12/2026 15h44";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -850,7 +853,7 @@ function erreurAdmin(e){
 function ecranAdmin(onglet){
   vue = { nom:"admin", onglet };
   const app = $("#app"); app.innerHTML = "";
-  app.append(enTete(session.prenom, el("span", { class:"role" }, "Administrateur"), null,
+  app.append(enTete(session.prenom, el("span", { class:"role" }, session.role === "responsable" ? "Responsable" : "Administrateur"), null,
     [{ texte:"↻", action: () => ecranAdmin(onglet) }, { texte:"Quitter", action: deconnecter }]), bandeaux());
   const page = el("div", { class:"page" });
   app.append(page);
@@ -1016,6 +1019,12 @@ function dessinerChauffeurs(corps, r){
   const prenom = el("input", { class:"champ", placeholder:"Prénom", autocomplete:"off" });
   const depot = el("input", { class:"champ", placeholder:"Dépôt (facultatif)", autocomplete:"off", style:"margin-top:8px" });
   const codeChoisi = el("input", { class:"champ", placeholder:"Code à 4 chiffres (vide = au hasard)", inputmode:"numeric", maxlength:"4", autocomplete:"off", style:"margin-top:8px" });
+  const tout = r.tout !== false;
+  const NIVEAUX = [["chauffeur", "Chauffeur (niveau 3)"], ["responsable", "Responsable chauffeurs (niveau 2)"], ["admin", "Administrateur (niveau 1)"]];
+  const niveauNouveau = el("select", { class:"champ", style:"margin-top:8px" }, NIVEAUX.map(([v, t]) => el("option", { value:v }, t)));
+  const respNouveau = el("select", { class:"champ", style:"margin-top:8px" }, el("option", { value:"" }, "Responsable : aucun"),
+    (r.responsables || []).map(p => el("option", { value:p }, "Responsable : " + p)));
+  niveauNouveau.onchange = () => respNouveau.classList.toggle("cache", niveauNouveau.value !== "chauffeur");
   const ajouter = el("button", { class:"bouton", style:"margin-top:10px" }, "＋ Ajouter");
   ajouter.onclick = async () => {
     if (!prenom.value.trim()){ toast("Indique un prénom.", true); return; }
@@ -1023,39 +1032,61 @@ function dessinerChauffeurs(corps, r){
     if (cc && !/^\d{4}$/.test(cc)){ toast("Le code doit faire 4 chiffres.", true); return; }
     ajouter.disabled = true;
     try{
-      const x = await appelAdmin("ajouter", { cible: prenom.value.trim(), depot: depot.value.trim(), code: cc });
+      const x = await appelAdmin("ajouter", { cible: prenom.value.trim(), depot: depot.value.trim(), code: cc, role: tout ? niveauNouveau.value : "chauffeur" });
+      if (tout && niveauNouveau.value === "chauffeur" && respNouveau.value) await appelAdmin("modifier", { cible: x.prenom, champ:"responsable", valeur: respNouveau.value });
       alert(x.prenom + " est ajouté.\n\nSon code : " + x.code + "\n\nIl se connecte avec son prénom et ce code.");
       recharger();
     }catch(e){ erreurAdmin(e); ajouter.disabled = false; }
   };
-  corps.append(el("div", { class:"carte" }, el("div", { class:"titre" }, "Ajouter une personne"), prenom, depot, codeChoisi, ajouter,
-    el("div", { class:"note", style:"margin-top:8px" }, "Choisis un code à 4 chiffres, ou laisse vide pour un code tiré au hasard. Les chauffeurs envoyés depuis le side project sont aussi ajoutés tout seuls.")));
+  if (!tout) depot.placeholder = "Site (vide = " + (r.monSite || "le tien") + ")";
+  corps.append(el("div", { class:"carte" }, el("div", { class:"titre" }, tout ? "Ajouter une personne" : "Ajouter un chauffeur"), prenom, depot, codeChoisi,
+    tout ? niveauNouveau : null, tout ? respNouveau : null, ajouter,
+    el("div", { class:"note", style:"margin-top:8px" }, tout
+      ? "Choisis un code à 4 chiffres, ou laisse vide pour un code tiré au hasard. Les chauffeurs envoyés depuis le side project sont aussi ajoutés tout seuls."
+      : "Il sera rattaché à toi. Choisis un code à 4 chiffres, ou laisse vide pour un code tiré au hasard.")));
+  if (!tout) corps.append(el("div", { class:"note", style:"margin:0 2px 10px" }, "Tu vois les chauffeurs rattachés à toi" + (r.monSite ? " et ceux du site « " + r.monSite + " »" : "") + ", et leurs tournées."));
 
-  const actifs = r.chauffeurs.filter(c => c.actif).length, admins = r.chauffeurs.filter(c => c.role === "admin").length;
-  corps.append(el("div", { class:"note", style:"margin:0 2px 10px" }, actifs + " actif" + (actifs > 1 ? "s" : "") + " · " + admins + " administrateur" + (admins > 1 ? "s" : "") + ". Les codes ne sont visibles que par les administrateurs."));
+  const actifs = r.chauffeurs.filter(c => c.actif).length, admins = r.chauffeurs.filter(c => c.role === "admin").length, resps = r.chauffeurs.filter(c => c.role === "responsable").length;
+  corps.append(el("div", { class:"note", style:"margin:0 2px 10px" }, actifs + " actif" + (actifs > 1 ? "s" : "") + (tout ? " · " + admins + " administrateur" + (admins > 1 ? "s" : "") + " · " + resps + " responsable" + (resps > 1 ? "s" : "") : "") + ". Les codes ne sont visibles que par les administrateurs et les responsables."));
 
   for (const c of r.chauffeurs){
     const moi = c.prenom.toLowerCase() === session.prenom.toLowerCase();
     corps.append(el("div", { class:"carte ch-carte" + (c.actif ? "" : " inactif") },
       el("div", { class:"ch-tete" }, el("b", {}, c.prenom),
-        c.role === "admin" ? el("span", { class:"badge" }, "Administrateur") : null,
+        c.role === "admin" ? el("span", { class:"badge" }, "Administrateur") : c.role === "responsable" ? el("span", { class:"badge" }, "Responsable") : null,
         c.actif ? null : el("span", { class:"badge off" }, "Désactivé"),
         moi ? el("span", { class:"badge off" }, "c'est toi") : null),
-      c.depot ? el("div", { class:"note" }, c.depot) : null,
+      (c.depot || c.responsable) ? el("div", { class:"note" }, [c.depot ? "Site : " + c.depot : "", c.responsable ? "Responsable : " + c.responsable : ""].filter(Boolean).join(" · ")) : null,
       el("div", {}, el("span", { class:"note" }, "Code "), el("span", { class:"code-pin" }, c.code || "—")),
       el("div", { class:"ch-actions" },
         el("button", { class:"petit-bouton neutre", onclick: () => {
           const v = demanderCode("Nouveau code de " + c.prenom + " (4 chiffres).\nLaisse vide pour un code au hasard.\n" + (moi ? "Tu devras te reconnecter avec." : "Son téléphone sera déconnecté."));
           if (v !== null) modifier(c.prenom, "code", v);
         } }, "Changer le code"),
-        moi ? null : el("button", { class:"petit-bouton neutre", onclick: () => {
-          if (c.role === "admin"){ if (confirm("Retirer les droits d'administrateur à " + c.prenom + " ?")) modifier(c.prenom, "role", "chauffeur", c.prenom + " n'est plus administrateur."); }
-          else if (confirm("Donner les droits d'administrateur à " + c.prenom + " ?\n\nIl pourra voir toutes les tournées, changer les chauffeurs, voir les codes et les preuves.")) modifier(c.prenom, "role", "admin", c.prenom + " est administrateur.");
-        } }, c.role === "admin" ? "Retirer admin" : "Rendre admin"),
+        el("button", { class:"petit-bouton neutre", onclick: () => {
+          const v = prompt("Site (dépôt) de " + c.prenom + " :\nex. Lidis Hautefort, Lidis Bordeaux, Lidis Montauban", c.depot || "");
+          if (v !== null) modifier(c.prenom, "depot", v.trim(), "Site de " + c.prenom + " : " + (v.trim() || "aucun"));
+        } }, "Site"),
         moi ? null : el("button", { class:"petit-bouton " + (c.actif ? "danger" : ""), onclick: () => {
           if (c.actif){ if (confirm("Désactiver " + c.prenom + " ? Il ne pourra plus se connecter (ses preuves restent).")) modifier(c.prenom, "actif", false, c.prenom + " est désactivé."); }
           else modifier(c.prenom, "actif", true, c.prenom + " est réactivé.");
-        } }, c.actif ? "Désactiver" : "Réactiver"))));
+        } }, c.actif ? "Désactiver" : "Réactiver")),
+      // réglages réservés aux administrateurs (niveau 1)
+      tout && !moi ? el("div", { class:"ch-reglages" },
+        el("label", {}, "Niveau",
+          (() => { const sel = el("select", { class:"choix" }, NIVEAUX.map(([v, t]) => el("option", { value:v, selected: c.role === v }, t)));
+            sel.onchange = () => {
+              const t = NIVEAUX.find(n => n[0] === sel.value)[1];
+              if (confirm(c.prenom + " devient : " + t + " ?" + (sel.value === "admin" ? "\n\nIl verra et pourra tout modifier." : sel.value === "responsable" ? "\n\nIl verra les chauffeurs rattachés à lui et ceux de son site." : "")))
+                modifier(c.prenom, "role", sel.value, c.prenom + " : " + t);
+              else sel.value = c.role;
+            };
+            return sel; })()),
+        c.role === "chauffeur" ? el("label", {}, "Responsable",
+          (() => { const sel = el("select", { class:"choix" }, el("option", { value:"" }, "— Aucun —"),
+              (r.responsables || []).map(p => el("option", { value:p, selected: (c.responsable || "").toLowerCase() === p.toLowerCase() }, p)));
+            sel.onchange = () => modifier(c.prenom, "responsable", sel.value, sel.value ? c.prenom + " est rattaché à " + sel.value : c.prenom + " n'a plus de responsable");
+            return sel; })()) : null) : null));
   }
 }
 
@@ -1092,7 +1123,7 @@ function demo(action, d){
     if (action === "connexion"){
       const c = trouver(d.prenom);
       if (!c || !c.actif || d.code !== c.code) throw new Error("Code incorrect.");
-      return { ok:true, prenom:c.prenom, jeton:"demo-" + cle(c.prenom) + "-" + c.code, admin: c.role === "admin" };
+      return { ok:true, prenom:c.prenom, jeton:"demo-" + cle(c.prenom) + "-" + c.code, admin: c.role !== "chauffeur", role: c.role };
     }
     const c = trouver(d.prenom);
     if (!c || !c.actif || d.jeton !== "demo-" + cle(c.prenom) + "-" + c.code) throw new Error("DECONNECTE: Session expirée, reconnecte-toi.");
@@ -1108,7 +1139,7 @@ function demo(action, d){
       return { ok:true, id:d.id };
     }
     if (action === "admin"){
-      if (c.role !== "admin") throw new Error("Réservé aux administrateurs.");
+      if (c.role === "chauffeur") throw new Error("Réservé aux administrateurs.");
       if (d.op === "tournees"){
         const dates = [...new Set(Object.keys(E.affect).map(k => k.split("|")[0]))].sort();
         const date = d.date || auj;
@@ -1125,17 +1156,19 @@ function demo(action, d){
         garder(); return { ok:true };
       }
       if (d.op === "affecter"){ E.affect[d.date + "|" + d.tournee] = d.chauffeur || ""; garder(); return { ok:true }; }
-      if (d.op === "chauffeurs") return { ok:true, chauffeurs: E.chauffeurs.slice().sort((x, y) => (y.actif - x.actif) || x.prenom.localeCompare(y.prenom, "fr")) };
+      if (d.op === "chauffeurs") return { ok:true, tout:true, responsables: E.chauffeurs.filter(x => x.actif && x.role === "responsable").map(x => x.prenom), chauffeurs: E.chauffeurs.slice().sort((x, y) => (y.actif - x.actif) || x.prenom.localeCompare(y.prenom, "fr")) };
       if (d.op === "ajouter"){
         if (trouver(d.cible)) throw new Error(d.cible + " existe déjà.");
-        const n = { prenom:d.cible, code:/^\d{4}$/.test(d.code || "") ? d.code : String(1000 + Math.floor(Math.random() * 9000)), depot:d.depot || "", actif:true, role:"chauffeur" };
+        const n = { prenom:d.cible, code:/^\d{4}$/.test(d.code || "") ? d.code : String(1000 + Math.floor(Math.random() * 9000)), depot:d.depot || "", actif:true, role: ["admin", "responsable"].includes(d.role) ? d.role : "chauffeur" };
         E.chauffeurs.push(n); garder(); return { ok:true, prenom:n.prenom, code:n.code };
       }
       if (d.op === "modifier"){
         const x = trouver(d.cible), moi = x === c;
         if (d.champ === "code"){ x.code = /^\d{4}$/.test(d.valeur || "") ? d.valeur : String(1000 + Math.floor(Math.random() * 9000)); garder(); return { ok:true, code:x.code, soiMeme:moi }; }
         if (d.champ === "actif"){ if (moi && !d.valeur) throw new Error("Tu ne peux pas te désactiver toi-même."); x.actif = !!d.valeur; }
-        if (d.champ === "role"){ if (moi) throw new Error("Tu ne peux pas retirer tes propres droits."); x.role = d.valeur === "admin" ? "admin" : "chauffeur"; }
+        if (d.champ === "role"){ if (moi) throw new Error("Tu ne peux pas retirer tes propres droits."); x.role = ["admin", "responsable"].includes(d.valeur) ? d.valeur : "chauffeur"; }
+        if (d.champ === "responsable") x.responsable = d.valeur || "";
+        if (d.champ === "depot") x.depot = d.valeur || "";
         garder(); return { ok:true };
       }
       if (d.op === "image"){
