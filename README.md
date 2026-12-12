@@ -8,4 +8,4 @@ sont dans le Google LIDIS (Google Sheet + Drive), derrière un programme Apps Sc
 protégé par un code personnel par chauffeur.
 
 - Démonstration (fausses données) : https://transport.lidis.fr/?demo
-- Version : 20261212-0957
+- Version : 20261212-0959
