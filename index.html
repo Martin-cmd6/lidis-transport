@@ -68,6 +68,8 @@ button{font:inherit;color:inherit}
 .pave{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .pave button{height:68px;border:0;border-radius:14px;background:var(--carte);font-size:28px;font-weight:600;box-shadow:0 1px 2px rgba(21,36,43,.1)}
 .pave button:active{background:var(--accent-doux)}
+.horaires-liste{font-size:13px;color:var(--encre-2);margin-top:2px}
+.horaires-liste.ferme-jour{color:#B42318;font-weight:700}
 .arret.depot{text-decoration:none;color:inherit;border:2px dashed var(--trait)}
 .arret.depot.suivant{border:2px solid var(--jaune);background:var(--jaune-doux)}
 .bouton.secondaire{background:var(--carte);color:var(--accent);border:2px solid var(--accent)}
@@ -403,6 +405,15 @@ function depotDe(t){
 }
 const lienItineraire = d => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(d.lat ? d.lat + "," + d.lon : d.adresse);
 
+/* ---------- horaires des clients ---------- */
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const horaireCourt = h => String(h || "").replace(/^Ouvert\s+/i, "").replace(/\s*·\s*Fermé le [^·]*/i, "").replace(/(\d\d):(\d\d)/g, (m, a, b) => +a + "h" + (b === "00" ? "" : b)) || String(h || "");
+function fermeCeJour(h, date){
+  const m = String(h || "").match(/Fermé le ([^·]*)/i);
+  if (!m || !date) return false;
+  return m[1].toLowerCase().includes(JOURS[new Date(date + "T12:00:00").getDay()]);
+}
+
 /* ---------- fin de journée ---------- */
 let finsLocales = lire(CLE_FIN, {}) || {};       // { "2026-12-11": "16:42" } ; "" = journée rouverte
 let voirJourneeQuandMeme = false;
@@ -530,6 +541,8 @@ function ecranTournee(){
         el("div", { class:"txt" },
           el("div", { class:"client" }, a.nom || a.code, a.nom && a.code ? el("span", { class:"code-client" }, a.code) : null),
           el("div", { class:"ville" }, [a.cp, a.ville].filter(Boolean).join(" ")),
+          a.horaires ? el("div", { class:"horaires-liste" + (fermeCeJour(a.horaires, t.date) ? " ferme-jour" : "") },
+            fermeCeJour(a.horaires, t.date) ? "⚠️ Fermé ce jour-là · " + horaireCourt(a.horaires) : "🕒 " + horaireCourt(a.horaires)) : null,
           txtEtat),
         a.heure ? el("div", { class:"heure" }, a.heure) : null));
     });
@@ -588,7 +601,7 @@ function ecranClient(date, noTournee, code, rafraichissement){
   page.append(el("div", { class:"carte" },
     el("div", { class:"fiche-nom" }, a.nom, a.code ? el("span", { class:"code-client" }, a.code) : null),
     el("div", { class:"fiche-adr" }, adresse || "Adresse non renseignée"),
-    a.horaires ? el("div", { class:"note", style:"margin-top:6px" }, "🕒 " + a.horaires) : null,
+    a.horaires ? el("div", { class:"note", style:"margin-top:6px" + (fermeCeJour(a.horaires, t.date) ? ";color:#B42318;font-weight:700" : "") }, (fermeCeJour(a.horaires, t.date) ? "⚠️ Fermé ce jour-là — " : "🕒 ") + a.horaires) : null,
     el("div", { class:"liens" },
       destination ? el("a", { href:"https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(destination), target:"_blank", rel:"noopener" }, "🧭 Itinéraire") : null,
       a.tel ? el("a", { href:"tel:" + String(a.tel).replace(/[^\d+]/g, ""), target:"_top" }, "📞 Appeler") : null)));
@@ -813,7 +826,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "11/12/2026 15h44";
+const VERSION_APPLI = "12/12/2026 09h57";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
