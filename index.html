@@ -895,11 +895,11 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "12/12/2026 09h59";
+const VERSION_APPLI = "1.1";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
-  if (session) morceaux.push("Connecté : " + session.prenom + (session.admin ? " (administrateur)" : ""));
+  if (session) morceaux.push("Connecté : " + session.prenom + (session.admin ? (session.role === "responsable" ? " (responsable)" : " (administrateur)") : ""));
   morceaux.push("Version " + (DEMO ? "démo · " : "") + VERSION_APPLI);
   if (HORS_LIGNE_POSSIBLE) morceaux.push("Hors ligne : " + (navigator.serviceWorker.controller ? "prêt ✓" : "en préparation…"));
   morceaux.push(navigator.onLine ? "Réseau ✓" : "Pas de réseau");
