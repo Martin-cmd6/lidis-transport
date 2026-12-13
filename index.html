@@ -900,7 +900,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "1.2";
+const VERSION_APPLI = "1.3";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -1111,7 +1111,10 @@ function dessinerChauffeurs(corps, r){
   const modifier = async (cible, champ, valeur, message) => {
     try{
       const x = await appelAdmin("modifier", { cible, champ, valeur });
-      if (champ === "code"){
+      if (champ === "prenom"){
+        toast(cible + " s'appelle maintenant " + x.prenom + ".");
+        if (x.soiMeme){ alert("Reconnecte-toi avec ton nouveau nom : " + x.prenom + " (même code)."); session = null; ecrire(CLE_SESSION, null); ecranConnexion(); return; }
+      } else if (champ === "code"){
         alert("Nouveau code de " + cible + " : " + x.code + (x.soiMeme ? "\n\nC'est ton propre code : tu vas devoir te reconnecter avec." : "\n\nSon téléphone est déconnecté : donne-lui ce code."));
         if (x.soiMeme){ session = null; ecrire(CLE_SESSION, null); ecranConnexion(); return; }
       } else if (message) toast(message);
@@ -1167,6 +1170,10 @@ function dessinerChauffeurs(corps, r){
           const v = demanderCode("Nouveau code de " + c.prenom + " (4 chiffres).\nLaisse vide pour un code au hasard.\n" + (moi ? "Tu devras te reconnecter avec." : "Son téléphone sera déconnecté."));
           if (v !== null) modifier(c.prenom, "code", v);
         } }, "Changer le code"),
+        tout ? el("button", { class:"petit-bouton neutre", onclick: () => {
+          const v = prompt("Nouveau nom de " + c.prenom + " :\n(il se reconnectera avec ce nom et le même code)", c.prenom);
+          if (v !== null && v.trim() && v.trim() !== c.prenom) modifier(c.prenom, "prenom", v.trim());
+        } }, "Renommer") : null,
         el("button", { class:"petit-bouton neutre", onclick: () => {
           const v = prompt("Site (dépôt) de " + c.prenom + " :\nex. Lidis Hautefort, Lidis Bordeaux, Lidis Montauban", c.depot || "");
           if (v !== null) modifier(c.prenom, "depot", v.trim(), "Site de " + c.prenom + " : " + (v.trim() || "aucun"));
@@ -1278,6 +1285,14 @@ function demo(action, d){
         if (d.champ === "role"){ if (moi) throw new Error("Tu ne peux pas retirer tes propres droits."); x.role = ["admin", "responsable"].includes(d.valeur) ? d.valeur : "chauffeur"; }
         if (d.champ === "responsable") x.responsable = d.valeur || "";
         if (d.champ === "depot") x.depot = d.valeur || "";
+        if (d.champ === "prenom"){
+          const n = String(d.valeur || "").trim();
+          if (n.length < 2) throw new Error("Nom invalide.");
+          if (trouver(n) && trouver(n) !== x) throw new Error("« " + n + " » existe déjà.");
+          Object.keys(E.affect).forEach(k => { if (cle(E.affect[k]) === cle(x.prenom)) E.affect[k] = n; });
+          E.chauffeurs.forEach(y => { if (cle(y.responsable) === cle(x.prenom)) y.responsable = n; });
+          x.prenom = n; garder(); return { ok:true, prenom:n, soiMeme:moi };
+        }
         garder(); return { ok:true };
       }
       if (d.op === "image"){
