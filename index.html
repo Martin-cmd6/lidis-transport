@@ -153,6 +153,10 @@ textarea.champ{min-height:80px;resize:vertical}
 .resume div{background:var(--carte);border-radius:10px;padding:10px;text-align:center;box-shadow:0 1px 2px rgba(21,36,43,.06)}
 .resume b{display:block;font-size:22px} .resume span{font-size:12px;color:var(--encre-2);font-weight:600}
 .resume .alerte b{color:var(--alerte)}
+.alerte-soir{border:2px solid var(--alerte);background:var(--alerte-doux);border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:15px}
+.alerte-soir.photos{border-color:#F3B610;background:#FFF6DC}
+.alerte-soir h3{margin:0 0 4px;font-size:16px;color:var(--alerte)} .alerte-soir.photos h3{color:#8A5A00}
+.alerte-soir ul{margin:6px 0 8px 18px;padding:0} .alerte-soir .petit-bouton{margin-top:4px}
 .t-ligne{display:flex;align-items:center;gap:10px}
 .t-ligne b{font-size:19px;flex:1}
 .t-ligne .compte{font-weight:700;color:var(--encre-2);font-size:15px}
@@ -708,7 +712,7 @@ function ecranClient(date, noTournee, code, rafraichissement){
 
 function construireSignature(bloc, t, a, dejaSigne){
   bloc.append(el("div", { class:"titre" }, dejaSigne ? "Signer à nouveau" : "Signature du client"));
-  const nom = el("input", { class:"champ", placeholder:"Nom du signataire (facultatif)", autocomplete:"off" });
+  const nom = el("input", { class:"champ", placeholder:"Nom de la personne qui signe (obligatoire)", autocomplete:"off" });
   const zone = el("div", { class:"zone-signature" }, el("div", { class:"ligne-sig" }), el("div", { class:"indication" }, "Signer ici avec le doigt"));
   const canvas = el("canvas");
   zone.prepend(canvas);
@@ -752,6 +756,7 @@ function construireSignature(bloc, t, a, dejaSigne){
 
   valider.onclick = () => {
     if (!traits){ toast("Le client doit signer dans le cadre.", true); return; }
+    if (nom.value.trim().length < 2){ toast("Écris le nom de la personne qui signe.", true); nom.focus(); return; }
     // fond blanc + signature, réduite pour un envoi rapide
     const out = document.createElement("canvas");
     const largeur = Math.min(900, canvas.width), echelle = largeur / canvas.width;
@@ -895,7 +900,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "1.1";
+const VERSION_APPLI = "1.2";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -970,6 +975,23 @@ function dessinerTournees(corps, r){
   jours.sort();
   if (jours.length > 1) corps.append(el("div", { class:"jours" }, jours.map(j =>
     el("button", { class: j === r.date ? "actif" : "", onclick: () => { adminDate = j; ecranAdmin("tournees"); } }, libelleJour(j)))));
+  // alertes du soir (clients non validés, beaucoup de photos) : restent jusqu'à « Vu »
+  for (const al of (r.alertes || [])){
+    const photos = al.type === "Photos";
+    const boite = el("div", { class:"alerte-soir" + (photos ? " photos" : "") },
+      el("h3", {}, photos ? "📷 Beaucoup de photos" : "⚠️ " + (al.clients.length > 1 ? al.clients.length + " clients non livrés" : "1 client non livré")),
+      el("div", {}, el("b", {}, al.chauffeur || "Sans chauffeur"), " — tournée " + al.tournee + " — " + libelleJour(al.date).toLowerCase()),
+      al.clients.length ? el("ul", {}, al.clients.map(c => el("li", {}, (c.nom || "") + " (" + c.code + ")"))) : null,
+      el("div", {}, photos ? al.message : "Voir avec le chauffeur."));
+    const vu = el("button", { class:"petit-bouton" }, photos ? "✓ Vu" : "✓ Vu, c'est réglé");
+    vu.onclick = async () => {
+      vu.disabled = true;
+      try{ await appelAdmin("alerteVue", { id: al.id }); boite.remove(); r.alertes = r.alertes.filter(x => x.id !== al.id); ecrire(CLE_ADMIN, memoAdmin); toast("Alerte retirée."); }
+      catch(e){ vu.disabled = false; erreurAdmin(e); }
+    };
+    boite.append(vu);
+    corps.append(boite);
+  }
   if (!r.tournees.length){
     corps.append(el("div", { class:"vide" }, el("div", { style:"font-size:44px" }, "🗂️"),
       el("p", {}, "Aucune tournée envoyée pour " + libelleJour(r.date).toLowerCase() + "."),
@@ -1229,7 +1251,9 @@ function demo(action, d){
         const date = d.date || auj;
         return { ok:true, date, aujourdHui:auj, dates, tournees: Object.keys(E.affect).filter(k => k.startsWith(date + "|")).sort().map(tour)
             .map(t => Object.assign(t, (E.fins || {})[date + "|" + cle(t.chauffeur)] ? { finJournee: E.fins[date + "|" + cle(t.chauffeur)] } : {})),
-          chauffeurs: E.chauffeurs.filter(x => x.actif).map(x => x.prenom).sort((x, y) => x.localeCompare(y, "fr")) };
+          chauffeurs: E.chauffeurs.filter(x => x.actif).map(x => x.prenom).sort((x, y) => x.localeCompare(y, "fr")),
+          alertes: [{ id:"demo-alerte", date:auj, type:"Non livrés", chauffeur:"Laurent C", tournee:"404", clients:[{ code:"12034", nom:"Bar du Port (exemple)" }] }]
+            .filter(x => !(E.alertesVues || []).includes(x.id)) };
       }
       if (d.op === "supprimer"){
         Object.keys(E.affect).filter(k => k.startsWith(d.date + "|") && (d.tournee === "*" || k === d.date + "|" + d.tournee)).forEach(k => delete E.affect[k]);
@@ -1240,6 +1264,7 @@ function demo(action, d){
         garder(); return { ok:true };
       }
       if (d.op === "affecter"){ E.affect[d.date + "|" + d.tournee] = d.chauffeur || ""; garder(); return { ok:true }; }
+      if (d.op === "alerteVue"){ E.alertesVues = (E.alertesVues || []).concat([d.id]); garder(); return { ok:true }; }
       if (d.op === "chauffeurs") return { ok:true, tout:true, responsables: E.chauffeurs.filter(x => x.actif && x.role === "responsable").map(x => x.prenom), chauffeurs: E.chauffeurs.slice().sort((x, y) => (y.actif - x.actif) || x.prenom.localeCompare(y.prenom, "fr")) };
       if (d.op === "ajouter"){
         if (trouver(d.cible)) throw new Error(d.cible + " existe déjà.");
