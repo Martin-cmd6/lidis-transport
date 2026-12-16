@@ -1037,7 +1037,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "1.4";
+const VERSION_APPLI = "1.5";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -1282,16 +1282,9 @@ function dessinerEntretien(corps, r){
       try{ const x = await appelAdmin("ajouterCamion", { plaque: plaque.value.trim(), nom: nom.value.trim() }); toast(x.plaque + " ajouté."); recharger(); }
       catch(e){ erreurAdmin(e); ajouter.disabled = false; }
     };
-    const wf = el("button", { class:"bouton secondaire", style:"margin-top:8px" }, "🔄 Récupérer les camions de Webfleet");
-    wf.onclick = async () => {
-      wf.disabled = true; wf.textContent = "Lecture de Webfleet…";
-      try{ const x = await appelAdmin("webfleet"); alert("Webfleet : " + x.lus + " véhicule(s) lus, " + x.ajoutes.length + " ajouté(s)" + (x.ajoutes.length ? " :\n" + x.ajoutes.join(", ") : "") + "." + ((x.sansPlaque || []).length ? "\n\nSans plaque dans Webfleet (non ajoutés) : " + x.sansPlaque.join(", ") : "")); recharger(); }
-      catch(e){ erreurAdmin(e); wf.disabled = false; wf.textContent = "🔄 Récupérer les camions de Webfleet"; }
-    };
     corps.append(el("div", { class:"carte" }, el("div", { class:"titre" }, "Camions"),
       el("div", { class:"note", style:"margin-bottom:8px" }, "Rattache chaque camion à un site et à ses responsables : chacun ne voit que ses camions. Mets la date de la prochaine échéance de chaque contrôle : le responsable est prévenu " + (r.joursAvant || 30) + " jours avant."),
-      plaque, nom, ajouter, wf,
-      r.webfleet ? null : el("div", { class:"note", style:"margin-top:6px" }, "Webfleet n'est pas encore branché : les identifiants sont à enregistrer dans Apps Script (voir le mode d'emploi).")));
+      plaque, nom, ajouter));
   } else corps.append(el("div", { class:"note", style:"margin:0 2px 10px" }, "Tes camions (rattachés à toi ou à ton site). Mets la date de la prochaine échéance de chaque contrôle : tu es prévenu " + (r.joursAvant || 30) + " jours avant."));
 
   if (!r.camions.length){
