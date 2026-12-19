@@ -204,6 +204,9 @@ textarea.champ{min-height:80px;resize:vertical}
 .mini-arret .txt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .petit-bouton{border:0;border-radius:9px;background:var(--accent-doux);color:var(--accent-encre);font-weight:700;font-size:14px;padding:8px 12px;min-height:38px}
 .petit-bouton.danger{background:var(--alerte-doux);color:var(--alerte)}
+#corps-admin.perime > :not(.maj-en-cours){opacity:.5;pointer-events:none}
+.maj-en-cours{display:flex;align-items:center;gap:8px;justify-content:center;padding:6px;margin-bottom:8px;font-weight:700;color:var(--encre-2)}
+.maj-en-cours .rond{width:16px;height:16px;border-width:3px}
 .petit-bouton.reactiver{background:var(--alerte);color:#fff}
 .message-tournee{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--attention-doux);border:2px solid var(--jaune, #F3B610);font-size:16px}
 .message-tournee b{display:block;margin-bottom:2px}
@@ -296,8 +299,11 @@ function appel(action, donnees = {}){
       .withFailureHandler(e => ko(Object.assign(new Error(e && e.message || "Réseau indisponible"), { reseau:true })))
       .api(action, donnees);
   });
-  return fetch(ADRESSE_SCRIPT, { method:"POST", body: JSON.stringify({ action, ...donnees }) })
-    .catch(() => { throw Object.assign(new Error("Pas de réseau"), { reseau:true }); })
+  const arret = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const minuteur = arret ? setTimeout(() => arret.abort(), action === "preuve" ? 60000 : 25000) : null;
+  return fetch(ADRESSE_SCRIPT, { method:"POST", body: JSON.stringify({ action, ...donnees }), signal: arret ? arret.signal : undefined })
+    .catch(() => { throw Object.assign(new Error("Réseau trop lent ou absent"), { reseau:true }); })
+    .finally(() => { if (minuteur) clearTimeout(minuteur); })
     .then(r => r.json())
     .then(r => { if (r && r.ok === false) throw new Error(r.erreur); return r; });
 }
@@ -408,6 +414,9 @@ function ecranCode(prenom){
       if (session.admin){
         memoAdmin = { __prenom: session.prenom };
         if (r.adminTournees){ memoAdmin["t|"] = r.adminTournees; memoAdmin["t|" + r.adminTournees.date] = r.adminTournees; memoAdmin.__ech = (r.adminTournees.echeances || []).length; }
+        if (r.adminChauffeurs) memoAdmin.chauffeurs = r.adminChauffeurs;
+        if (r.adminCamions) memoAdmin.camions = r.adminCamions;
+        memoAdmin.__frais = Date.now();
         ecrire(CLE_ADMIN, memoAdmin);
         ecranAdmin("tournees");
       } else if (r.tournee){
@@ -1061,7 +1070,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "1.6";
+const VERSION_APPLI = "1.7";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -1076,6 +1085,17 @@ setInterval(majPied, 3000);
 window.addEventListener("online", majPied); window.addEventListener("offline", majPied);
 setTimeout(majPied, 100);
 
+// filet de sécurité : une erreur au démarrage ne laisse plus un écran blanc
+window.addEventListener("error", () => setTimeout(secours, 300));
+function secours(){
+  const app = $("#app");
+  if (app && !app.children.length){
+    app.append(el("div", { class:"page", style:"text-align:center;padding-top:60px" },
+      el("p", {}, "L'appli n'a pas pu s'ouvrir."),
+      el("button", { class:"bouton", onclick: () => location.reload() }, "Recharger")));
+  }
+}
+setTimeout(secours, 4000);
 // démarrage une fois tout le programme lu (sinon l'écran administrateur restait bloqué sur « Chargement… »
 // quand on rouvrait l'appli déjà connecté)
 setTimeout(() => {
@@ -1093,9 +1113,45 @@ let adminDate = null, adminOuvertes = {};
 // mémoire des écrans admin : on affiche tout de suite la dernière version reçue, puis on met à jour
 const appelAdmin = (op, d = {}) => {
   // une modification (affecter, retirer, codes…) : la mémoire n'est plus à jour
-  if (!["tournees", "chauffeurs", "image", "camions"].includes(op)){ memoAdmin = { __prenom: session.prenom, __ech: memoAdmin.__ech }; ecrire(CLE_ADMIN, memoAdmin); }
-  return appel("admin", { ...d, op, prenom: session.prenom, jeton: session.jeton });
+  // (avant, toute la mémoire était vidée : chaque onglet repartait de zéro). Elle est gardée, et relue juste après.
+  const modif = !["tournees", "chauffeurs", "image", "camions", "tout"].includes(op);
+  const p = appel("admin", { ...d, op, prenom: session.prenom, jeton: session.jeton });
+  if (modif){ memoAdmin.__frais = 0; p.then(() => precharger(true), () => {}); }
+  return p;
 };
+// les 3 onglets en un seul aller-retour, en arrière-plan (au plus une fois par minute, sauf après une modification)
+let prechargement = null;
+function precharger(force){
+  if (!session || !session.admin) return Promise.resolve();
+  if (prechargement) return prechargement;
+  const manque = !memoAdmin.chauffeurs || !memoAdmin.camions || !memoAdmin["t|" + (adminDate || "")];
+  if (!force && !manque && Date.now() - (memoAdmin.__frais || 0) < 60000) return Promise.resolve();
+  const date = adminDate;
+  prechargement = appel("admin", { op:"tout", date, prenom: session.prenom, jeton: session.jeton }).then(r => {
+    if (r.tournees){ memoAdmin["t|" + (date || "")] = r.tournees; memoAdmin["t|" + r.tournees.date] = r.tournees; memoAdmin.__ech = (r.tournees.echeances || []).length; }
+    if (r.chauffeurs) memoAdmin.chauffeurs = r.chauffeurs;
+    if (r.camions) memoAdmin.camions = r.camions;
+    memoAdmin.__frais = Date.now(); ecrire(CLE_ADMIN, memoAdmin); majPastille();
+    // l'onglet affiché est redessiné seulement si ce qu'il montre a changé
+    if (vue.nom === "admin" && !document.querySelector(".calque") && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))){
+      const c = document.querySelector("#corps-admin");
+      if (c){
+        const m = vue.onglet === "chauffeurs" ? r.chauffeurs : vue.onglet === "entretien" ? r.camions : r.tournees;
+        const vu = c.__donnees;
+        if (m && JSON.stringify(m) !== JSON.stringify(vu)){
+          const y = window.scrollY;
+          (vue.onglet === "chauffeurs" ? dessinerChauffeurs : vue.onglet === "entretien" ? dessinerEntretien : dessinerTournees)(c, m);
+          c.__donnees = m; window.scrollTo(0, y);
+        }
+      }
+    }
+  }).catch(e => { if (estDeconnexion(e)) erreurAdmin(e); }).finally(() => {
+    prechargement = null;
+    const c = document.querySelector("#corps-admin");
+    if (c && memoAdmin.__frais){ c.classList.remove("perime"); c.querySelectorAll(".maj-en-cours").forEach(x => x.remove()); }
+  });
+  return prechargement;
+}
 function erreurAdmin(e){
   if (estDeconnexion(e)){ session = null; ecrire(CLE_SESSION, null); toast(messageErreur(e), true); ecranConnexion(); return true; }
   toast(e.reseau ? "Pas de réseau. Réessaie." : messageErreur(e), true);
@@ -1114,15 +1170,24 @@ function ecranAdmin(onglet){
     el("button", { class: onglet === "chauffeurs" ? "actif" : "", onclick: () => ecranAdmin("chauffeurs") }, "Chauffeurs"),
     el("button", { class: onglet === "entretien" ? "actif" : "", onclick: () => ecranAdmin("entretien") }, "Entretien",
       nbEcheances() ? el("span", { class:"pastille" }, String(nbEcheances())) : null)));
-  const corps = el("div", {}, el("div", { class:"attente-globale" }, el("div", { class:"rond" }), "Chargement…"));
+  const corps = el("div", { id:"corps-admin" }, el("div", { class:"attente-globale" }, el("div", { class:"rond" }), "Chargement…"));
   page.append(corps);
   if (onglet === "chauffeurs") adminChauffeurs(corps); else if (onglet === "entretien") adminEntretien(corps); else adminTournees(corps);
+}
+// déjà en mémoire : affiché tout de suite, et relu en arrière-plan (les 3 onglets d'un coup)
+function depuisMemoire(corps, vieux, dessiner){
+  if (!vieux) return false;
+  dessiner(corps, vieux); corps.__donnees = vieux;
+  // juste après une modification : on montre l'écran grisé le temps de relire (environ 2 s)
+  if (!memoAdmin.__frais){ corps.classList.add("perime"); corps.prepend(el("div", { class:"maj-en-cours" }, el("div", { class:"rond" }), "Mise à jour…")); }
+  precharger(!memoAdmin.__frais);
+  return true;
 }
 
 async function adminTournees(corps){
   const cle = "t|" + (adminDate || "");
   const vieux = memoAdmin[cle];
-  if (vieux) dessinerTournees(corps, vieux);
+  if (depuisMemoire(corps, vieux, dessinerTournees)) return;
   let r;
   try{ r = await appelAdmin("tournees", { date: adminDate }); }
   catch(e){
@@ -1131,7 +1196,8 @@ async function adminTournees(corps){
   if (vue.nom !== "admin" || vue.onglet !== "tournees" || !corps.isConnected) return;
   memoAdmin[cle] = r; memoAdmin["t|" + r.date] = r; memoAdmin.__ech = (r.echeances || []).length; ecrire(CLE_ADMIN, memoAdmin);
   majPastille();
-  if (!vieux || JSON.stringify(vieux) !== JSON.stringify(r)) dessinerTournees(corps, r);
+  dessinerTournees(corps, r); corps.__donnees = r; memoAdmin.__frais = memoAdmin.__frais || Date.now();
+  precharger();
 }
 
 function dessinerTournees(corps, r){
@@ -1284,7 +1350,7 @@ function majPastille(){
 }
 async function adminEntretien(corps){
   const vieux = memoAdmin.camions;
-  if (vieux) dessinerEntretien(corps, vieux);
+  if (depuisMemoire(corps, vieux, dessinerEntretien)) return;
   let r;
   try{ r = await appelAdmin("camions"); }
   catch(e){
@@ -1294,7 +1360,7 @@ async function adminEntretien(corps){
   memoAdmin.camions = r;
   memoAdmin.__ech = r.camions.filter(c => c.actif).reduce((n, c) => n + r.controles.filter(k => c.jours[k] !== null && c.jours[k] <= (r.joursAvant || 30)).length, 0);
   ecrire(CLE_ADMIN, memoAdmin); majPastille();
-  if (!vieux || JSON.stringify(vieux) !== JSON.stringify(r)) dessinerEntretien(corps, r);
+  dessinerEntretien(corps, r); corps.__donnees = r;
 }
 function dessinerEntretien(corps, r){
   corps.innerHTML = "";
@@ -1307,7 +1373,7 @@ function dessinerEntretien(corps, r){
       el("h3", {}, "🔧 " + aPrevoir.length + " contrôle" + (aPrevoir.length > 1 ? "s" : "") + " de camion à prévoir"),
       el("ul", {}, aPrevoir.slice(0, 6).map(e => el("li", {}, e.plaque + " — " + e.controle + " : " + texteJours(e.jours))))));
   }
-  const recharger = () => { delete memoAdmin.camions; ecranAdmin("entretien"); };
+  const recharger = () => ecranAdmin("entretien");
   const maj = async (plaque, champ, valeur, message, extra = {}) => {
     try{ await appelAdmin("majCamion", { plaque, champ, valeur, ...extra }); if (message) toast(message); recharger(); }
     catch(e){ erreurAdmin(e); }
@@ -1400,7 +1466,7 @@ async function voirPreuve(t, a, p){
 
 async function adminChauffeurs(corps){
   const vieux = memoAdmin.chauffeurs;
-  if (vieux) dessinerChauffeurs(corps, vieux);
+  if (depuisMemoire(corps, vieux, dessinerChauffeurs)) return;
   let r;
   try{ r = await appelAdmin("chauffeurs"); }
   catch(e){
@@ -1408,7 +1474,7 @@ async function adminChauffeurs(corps){
     if (!erreurAdmin(e)){ corps.innerHTML = ""; corps.append(el("div", { class:"erreur" }, messageErreur(e)), el("button", { class:"bouton", onclick: () => ecranAdmin("chauffeurs") }, "Réessayer")); } return; }
   if (vue.nom !== "admin" || vue.onglet !== "chauffeurs" || !corps.isConnected) return;
   memoAdmin.chauffeurs = r; ecrire(CLE_ADMIN, memoAdmin);
-  if (!vieux || JSON.stringify(vieux) !== JSON.stringify(r)) dessinerChauffeurs(corps, r);
+  dessinerChauffeurs(corps, r); corps.__donnees = r;
 }
 
 function dessinerChauffeurs(corps, r){
@@ -1585,6 +1651,7 @@ function demo(action, d){
       return { ok:true, id:d.id };
     }
     if (action === "admin"){
+      if (d.op === "tout") return Promise.all(["tournees", "chauffeurs", "camions"].map(op => demo("admin", { ...d, op }))).then(([tournees, chauffeurs, camions]) => ({ ok:true, tournees, chauffeurs, camions }));
       if (c.role === "chauffeur") throw new Error("Réservé aux administrateurs.");
       if (d.op === "tournees"){
         const dates = [...new Set(Object.keys(E.affect).map(k => k.split("|")[0]))].sort();
