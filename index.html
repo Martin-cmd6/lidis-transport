@@ -204,6 +204,10 @@ textarea.champ{min-height:80px;resize:vertical}
 .mini-arret .txt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .petit-bouton{border:0;border-radius:9px;background:var(--accent-doux);color:var(--accent-encre);font-weight:700;font-size:14px;padding:8px 12px;min-height:38px}
 .petit-bouton.danger{background:var(--alerte-doux);color:var(--alerte)}
+.petit-bouton.reactiver{background:var(--alerte);color:#fff}
+.message-tournee{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--attention-doux);border:2px solid var(--jaune, #F3B610);font-size:16px}
+.message-tournee b{display:block;margin-bottom:2px}
+.message-tournee.mini{margin:6px 0;font-size:14px;padding:6px 10px}
 .petit-bouton.neutre{background:var(--carte-2);color:var(--encre)}
 .lien-bouton{border:0;background:none;color:var(--accent);font-weight:700;padding:8px 0;font-size:15px}
 .ch-carte{display:flex;flex-direction:column;gap:8px}
@@ -472,7 +476,7 @@ const estEnlevement = a => /^FRS/i.test(String(a && a.code || ""));
 // les preuves envoyées + celles qui attendent du réseau dans le téléphone
 function preuvesDe(t, a){
   const attente = envois.filter(e => e.date === t.date && String(e.tournee) === String(t.tournee) && String(e.code) === String(a.code))
-    .map(e => ({ type: e.type === "photo" ? "Client fermé (photo)" : "Signature", signataire:e.signataire,
+    .map(e => ({ type: e.type === "photo" ? "Photo" : "Signature", signataire:e.signataire,
                  heure: new Date(e.prisLe).toTimeString().slice(0,5), attente:true, id:e.id, palettesDeposees:e.palettesDeposees, palettesRecuperees:e.palettesRecuperees }));
   const recues = (a.preuves || []).slice();
   for (const p of partis) if (p.date === t.date && p.tournee === String(t.tournee) && p.code === String(a.code) && !recues.some(x => x.id === p.id)) recues.push(p);
@@ -629,7 +633,7 @@ function ecranFinJournee(date){
       el("div", { class:"resume" },
         el("div", {}, el("b", {}, b.faits + "/" + b.total), el("span", {}, "clients faits")),
         el("div", {}, el("b", {}, String(b.signes)), el("span", {}, "signatures")),
-        el("div", {}, el("b", {}, String(b.fermes)), el("span", {}, "clients fermés"))),
+        el("div", {}, el("b", {}, String(b.fermes)), el("span", {}, "livrés en photo"))),
       b.attente
         ? el("div", { class:"bandeau" }, "⏳ " + b.attente + " envoi" + (b.attente > 1 ? "s" : "") + " en attente de réseau. Ils partiront tout seuls : rouvre l'appli quand tu as du réseau.")
         : el("div", { class:"fin-ok" }, "✓ Tout est enregistré au bureau. Tu n'as rien d'autre à faire.")),
@@ -684,6 +688,7 @@ function ecranTournee(){
       el("div", { class:"entete-tournee" },
         el("b", {}, "Tournée " + t.tournee),
         el("span", {}, libelleJour(t.date), el("br"), [t.vehicule, t.plaque].filter(Boolean).join(" · "))),
+      t.message ? el("div", { class:"message-tournee" }, el("b", {}, "📢 Message du bureau" + (t.messageAuteur ? " (" + t.messageAuteur + ")" : "")), el("div", {}, t.message)) : null,
       el("div", { class:"barre", title: faits + " / " + t.arrets.length }, el("i", { style:"width:" + (t.arrets.length ? 100 * faits / t.arrets.length : 0) + "%" })),
       el("div", { class:"note", style:"margin:-6px 2px 12px" }, faits + " client" + (faits > 1 ? "s" : "") + " fait" + (faits > 1 ? "s" : "") + " sur " + t.arrets.length));
     t.arrets.forEach((a, i) => {
@@ -691,7 +696,7 @@ function ecranTournee(){
       const cls = e.cle === "afaire" ? (i === iSuivant ? "suivant" : "") : e.cle;
       const attente = e.p.some(x => x.attente);
       const txtEtat = e.cle === "signe" ? el("div", { class:"etat ok" }, "✓ Signé" + (attente ? " — envoi en attente" : ""))
-        : e.cle === "ferme" ? el("div", { class:"etat attention" }, "📷 Client fermé" + (attente ? " — envoi en attente" : ""))
+        : e.cle === "ferme" ? el("div", { class:"etat attention" }, "📷 Photo prise" + (attente ? " — envoi en attente" : ""))
         : null;
       page.append(el("button", { class:"arret " + cls, onclick: () => ouvrirClient(t, a) },
         el("div", { class:"num" }, e.cle === "signe" ? "✓" : String(i + 1)),
@@ -732,7 +737,7 @@ function ecranTournee(){
 }
 
 /* ============================================================
-   FICHE CLIENT : récap, signature, client fermé
+   FICHE CLIENT : récap, signature, photo
    ============================================================ */
 function ouvrirClient(t, a){
   try{ history.pushState({ client:true }, ""); }catch(e){}   // bouton retour d'Android
@@ -787,18 +792,19 @@ function ecranClient(date, noTournee, code, rafraichissement){
   for (const p of e.p){
     const sig = /signature/i.test(p.type);
     page.append(el("div", { class:"fait " + (sig ? "ok" : "attention") },
-      (sig ? "✓ Livraison signée" + (p.signataire ? " par " + p.signataire : "") : "📷 Photo client fermé") +
+      (sig ? "✓ Livraison signée" + (p.signataire ? " par " + p.signataire : "") : "📷 Photo de la livraison") +
       (p.heure ? " à " + p.heure : "") + (p.attente ? " — en attente de réseau, partira tout seul" : ""),
       p.palettesDeposees || p.palettesRecuperees ? el("div", { class:"note", style:"margin-top:4px" },
         "Palettes déposées : " + (p.palettesDeposees || "—") + " · récupérées : " + (p.palettesRecuperees || "—")) : null));
   }
 
+  demanderPosition();
   // — signature —
   const blocSig = el("div", { class:"carte" });
   page.append(blocSig);
   construireSignature(blocSig, t, a, e.cle === "signe");
 
-  // — client fermé —
+  // — photo de la livraison —
   const blocPhoto = el("div", { class:"carte" });
   page.append(blocPhoto);
   construirePhoto(blocPhoto, t, a);
@@ -814,7 +820,7 @@ function construireSignature(bloc, t, a, dejaSigne){
   const effacer = el("button", { class:"bouton second", style:"flex:0 0 34%" }, "Effacer");
   // palettes déposées / récupérées : à remplir à chaque livraison (« Aucune palette » possible)
   const deposees = blocPalettes("Palettes déposées"), recuperees = blocPalettes("Palettes récupérées");
-  bloc.append(nom, zone, el("div", { class:"ligne-boutons" }, effacer), el("div", { class:"briques-palettes" }, deposees.el, recuperees.el), valider);
+  bloc.append(nom, zone, el("div", { class:"ligne-boutons" }, effacer), PALETTES_ACTIVES ? el("div", { class:"briques-palettes" }, deposees.el, recuperees.el) : null, valider);
 
   let traits = 0, dessine = false, dernier = null, ctx = null;
   const preparer = () => {
@@ -853,7 +859,7 @@ function construireSignature(bloc, t, a, dejaSigne){
   valider.onclick = () => {
     if (!traits){ toast("Le client doit signer dans le cadre.", true); return; }
     if (nom.value.trim().length < 2){ toast("Écris le nom de la personne qui signe.", true); nom.focus(); return; }
-    for (const b of [deposees, recuperees]) if (!b.rempli()){ toast(b.titre + " : indique le nombre, ou « Aucune palette ».", true); b.el.scrollIntoView({ behavior:"smooth", block:"center" }); b.el.classList.add("a-remplir"); return; }
+    if (PALETTES_ACTIVES) for (const b of [deposees, recuperees]) if (!b.rempli()){ toast(b.titre + " : indique le nombre, ou « Aucune palette ».", true); b.el.scrollIntoView({ behavior:"smooth", block:"center" }); b.el.classList.add("a-remplir"); return; }
     // fond blanc + signature, réduite pour un envoi rapide
     const out = document.createElement("canvas");
     const largeur = Math.min(900, canvas.width), echelle = largeur / canvas.width;
@@ -864,7 +870,7 @@ function construireSignature(bloc, t, a, dejaSigne){
     c2.fillStyle = "#7B929C"; c2.font = "14px sans-serif";
     c2.fillText(a.nom + " — " + new Date().toLocaleString("fr-FR"), 10, out.height - 10);
     ajouterEnvoi(t, a, { type:"signature", image: out.toDataURL("image/png"), signataire: nom.value.trim(),
-      palettesDeposees: deposees.texte(), palettesRecuperees: recuperees.texte() });
+      palettesDeposees: PALETTES_ACTIVES ? deposees.texte() : "", palettesRecuperees: PALETTES_ACTIVES ? recuperees.texte() : "", ...gps() });
     vue.enCours = false;
     toast("✓ Livraison enregistrée");
     retourListe();
@@ -872,6 +878,8 @@ function construireSignature(bloc, t, a, dejaSigne){
 }
 
 // une petite brique « Palettes … » ; un appui ouvre le choix (Europe / Demi / Perdue avec − +, ou « Aucune palette »)
+// palettes déposées / récupérées : mises de côté le 19/12/2026 (les chauffeurs ne sont pas prêts). true pour les remettre.
+const PALETTES_ACTIVES = false;
 const TYPES_PALETTES = [["europe", "Palette Europe"], ["demi", "Demi-palette"], ["perdue", "Palette perdue"]];
 function blocPalettes(titre){
   const n = { europe:0, demi:0, perdue:0 };
@@ -910,16 +918,32 @@ function blocPalettes(titre){
   return { el: brique, titre, rempli, texte };
 }
 
+// position du téléphone : demandée quand la fiche client s'ouvre, reprise au moment d'envoyer la preuve
+let dernierePosition = null, gpsRefuse = false;
+function demanderPosition(){
+  if (!navigator.geolocation) return;
+  try{
+    navigator.geolocation.getCurrentPosition(
+      p => { dernierePosition = { lat:p.coords.latitude, lon:p.coords.longitude, precision:p.coords.accuracy, quand:Date.now() }; gpsRefuse = false; },
+      e => { if (e && e.code === 1) gpsRefuse = true; },
+      { enableHighAccuracy:true, timeout:15000, maximumAge:60000 });
+  }catch(e){}
+}
+const gps = () => dernierePosition && Date.now() - dernierePosition.quand < 10 * 60000
+  ? { lat:dernierePosition.lat, lon:dernierePosition.lon, precision:Math.round(dernierePosition.precision) } : (gpsRefuse ? { gpsRefus:true } : {});
+const texteDistance = m => m < 1000 ? (m <= 300 ? "📍 à " + m + " m de l'adresse" : "⚠️ à " + m + " m de l'adresse") : "⚠️ à " + (m / 1000).toFixed(1).replace(".", ",") + " km de l'adresse";
+
 function construirePhoto(bloc, t, a){
-  bloc.append(el("div", { class:"titre" }, "Client fermé ?"));
+  bloc.append(el("div", { class:"titre" }, "Photo de la livraison"));
   const entree = el("input", { type:"file", accept:"image/*", capture:"environment", class:"cache" });
   const zone = el("div");
   const prendre = el("button", { class:"bouton ferme", onclick: () => entree.click() }, "📷 Prendre une photo");
-  bloc.append(el("div", { class:"note", style:"margin-bottom:10px" }, "Photographie la palette déposée (ou la porte fermée). La photo est rangée avec ce client, ce jour et cette tournée."),
+  bloc.append(el("div", { class:"note", style:"margin-bottom:10px" }, "Photographie la marchandise déposée. Tu peux aussi faire signer le client : les deux sont gardés. La photo est rangée avec ce client, ce jour et cette tournée, avec ta position GPS."),
     entree, zone, prendre);
   entree.onchange = async () => {
     const f = entree.files && entree.files[0];
     if (!f) return;
+    demanderPosition();
     vue.enCours = true;
     zone.innerHTML = ""; zone.append(el("div", { class:"attente-globale", style:"padding:20px 0" }, el("div", { class:"rond" }), "Préparation de la photo…"));
     let image;
@@ -931,7 +955,7 @@ function construirePhoto(bloc, t, a){
       el("div", { class:"ligne-boutons", style:"margin-bottom:10px" },
         el("button", { class:"bouton second", onclick: () => { entree.value = ""; entree.click(); } }, "Reprendre"),
         el("button", { class:"bouton", onclick: () => {
-          ajouterEnvoi(t, a, { type:"photo", image, commentaire: comm.value.trim() });
+          ajouterEnvoi(t, a, { type:"photo", image, commentaire: comm.value.trim(), ...gps() });
           vue.enCours = false;
           toast("📷 Photo enregistrée");
           retourListe();
@@ -989,7 +1013,7 @@ async function synchroniser(){
       await appel("preuve", { ...e, prenom: session.prenom, jeton: session.jeton });
       envois.shift(); ecrire(CLE_ENVOIS, envois);
       partis.push({ id:e.id, date:e.date, tournee:e.tournee, code:e.code, envoye:Date.now(),
-        type: e.type === "photo" ? "Client fermé (photo)" : "Signature",
+        type: e.type === "photo" ? "Photo" : "Signature",
         signataire:e.signataire, heure: new Date(e.prisLe).toTimeString().slice(0,5), palettesDeposees:e.palettesDeposees, palettesRecuperees:e.palettesRecuperees });
       ecrire(CLE_PARTIS, partis);
       horsLigne = false;
@@ -1037,7 +1061,7 @@ if (HORS_LIGNE_POSSIBLE)
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "1.5";
+const VERSION_APPLI = "1.6";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -1052,9 +1076,13 @@ setInterval(majPied, 3000);
 window.addEventListener("online", majPied); window.addEventListener("offline", majPied);
 setTimeout(majPied, 100);
 
-if (session && session.admin){ ecranAdmin("tournees"); synchroniser(); }
-else if (session){ ecranTournee(); rafraichir(); synchroniser(); }
-else ecranConnexion();
+// démarrage une fois tout le programme lu (sinon l'écran administrateur restait bloqué sur « Chargement… »
+// quand on rouvrait l'appli déjà connecté)
+setTimeout(() => {
+  if (session && session.admin){ ecranAdmin("tournees"); synchroniser(); }
+  else if (session){ ecranTournee(); rafraichir(); synchroniser(); }
+  else ecranConnexion();
+}, 0);
 
 
 /* ============================================================
@@ -1201,7 +1229,7 @@ function dessinerTournees(corps, r){
         el("div", { class:"txt" }, el("b", {}, a.nom || a.code), a.nom && a.code ? el("span", { class:"code-client" }, a.code) : null,
           el("span", { class: "etat " + (e === "signe" ? "ok" : e === "ferme" ? "attention" : "attente") },
             e === "afaire" ? [a.cp, a.ville].filter(Boolean).join(" ") || "À faire"
-              : preuves.map(p => (/signature/i.test(p.type) ? "Signé" + (p.signataire ? " par " + p.signataire : "") : "Fermé (photo)") + (p.heure ? " à " + p.heure : "")
+              : preuves.map(p => (/signature/i.test(p.type) ? "Signé" + (p.signataire ? " par " + p.signataire : "") : "Photo") + (p.heure ? " à " + p.heure : "") + (p.distance !== undefined && p.distance !== null ? " · " + texteDistance(p.distance) : p.position ? " · 📍 position notée" : "")
                 + (p.palettesDeposees || p.palettesRecuperees ? " · palettes déposées " + (p.palettesDeposees || "—") + ", récupérées " + (p.palettesRecuperees || "—") : "")).join(" · "))),
         el("div", { class:"mini-boutons" }, consigne,
           preuves.length ? el("button", { class:"petit-bouton", onclick: () => voirPreuve(t, a, preuves[preuves.length - 1]) }, "Voir") : null)));
@@ -1209,11 +1237,23 @@ function dessinerTournees(corps, r){
     });
     const deplier = el("button", { class:"lien-bouton" }, adminOuvertes[cle] ? "Masquer les clients ▴" : "Voir les clients ▾");
     deplier.onclick = () => { adminOuvertes[cle] = !adminOuvertes[cle]; liste.classList.toggle("cache"); deplier.textContent = adminOuvertes[cle] ? "Masquer les clients ▴" : "Voir les clients ▾"; };
+    // message pour toute la tournée (ex. « Attention neige ») : en haut de la tournée du chauffeur
+    const msgTournee = el("button", { class:"petit-bouton neutre", style:"margin:6px 0" }, t.message ? "📢 Modifier le message de la tournée" : "📢 Message pour toute la tournée");
+    msgTournee.onclick = async () => {
+      const v = prompt("Message pour toute la tournée " + t.tournee + " (affiché en haut de la tournée du chauffeur)\nex. « Attention neige sur le plateau », « Route de Cherveix fermée »…\nVide = pas de message.", t.message || "");
+      if (v === null) return;
+      try{
+        const x = await appelAdmin("consigne", { date:t.date, tournee:t.tournee, code:"*", message:v.trim() });
+        t.message = x.message; t.messageAuteur = x.auteur; toast(x.message ? "Message enregistré : le chauffeur le verra en haut de sa tournée." : "Message retiré.");
+        dessinerTournees(corps, r);
+      }catch(e){ erreurAdmin(e); }
+    };
     corps.append(el("div", { class:"carte" },
       el("div", { class:"t-ligne" }, el("b", {}, "Tournée " + t.tournee), el("span", { class:"compte" }, faits + "/" + t.arrets.length)),
+      t.message ? el("div", { class:"message-tournee mini" }, "📢 " + t.message + (t.messageAuteur ? " — " + t.messageAuteur : "")) : null,
       t.finJournee ? el("div", { class:"fin-ok", style:"padding:6px 10px;margin:4px 0;font-size:14px;text-align:left" }, "🏁 " + (t.chauffeur || "Chauffeur") + " a terminé sa journée à " + t.finJournee) : null,
       [t.depot, t.vehicule].filter(Boolean).length ? el("div", { class:"note" }, [t.depot, t.vehicule].filter(Boolean).join(" · ")) : null,
-      choix, choixCamion,
+      choix, choixCamion, msgTournee,
       el("div", { class:"barre", style:"margin:0 0 4px" }, el("i", { style:"width:" + (t.arrets.length ? 100 * faits / t.arrets.length : 0) + "%" })),
       deplier, liste,
       el("div", { style:"text-align:right;margin-top:6px" },
@@ -1272,7 +1312,7 @@ function dessinerEntretien(corps, r){
     try{ await appelAdmin("majCamion", { plaque, champ, valeur, ...extra }); if (message) toast(message); recharger(); }
     catch(e){ erreurAdmin(e); }
   };
-  if (tout){
+  {
     const plaque = el("input", { class:"champ", placeholder:"Plaque (ex. GJ-030-ZZ)", autocomplete:"off", autocapitalize:"characters" });
     const nom = el("input", { class:"champ", placeholder:"Nom du camion (facultatif)", autocomplete:"off", style:"margin-top:8px" });
     const ajouter = el("button", { class:"bouton", style:"margin-top:10px" }, "＋ Ajouter un camion");
@@ -1283,9 +1323,10 @@ function dessinerEntretien(corps, r){
       catch(e){ erreurAdmin(e); ajouter.disabled = false; }
     };
     corps.append(el("div", { class:"carte" }, el("div", { class:"titre" }, "Camions"),
-      el("div", { class:"note", style:"margin-bottom:8px" }, "Rattache chaque camion à un site et à ses responsables : chacun ne voit que ses camions. Mets la date de la prochaine échéance de chaque contrôle : le responsable est prévenu " + (r.joursAvant || 30) + " jours avant."),
+      el("div", { class:"note", style:"margin-bottom:8px" }, tout ? "Rattache chaque camion à un site et à ses responsables : chacun ne voit que ses camions. Mets la date de la prochaine échéance de chaque contrôle : le responsable est prévenu " + (r.joursAvant || 30) + " jours avant."
+        : "Tes camions (rattachés à toi ou à ton site). Un camion que tu ajoutes va sur ton site et t'est rattaché. Mets la date de la prochaine échéance de chaque contrôle : tu es prévenu " + (r.joursAvant || 30) + " jours avant."),
       plaque, nom, ajouter));
-  } else corps.append(el("div", { class:"note", style:"margin:0 2px 10px" }, "Tes camions (rattachés à toi ou à ton site). Mets la date de la prochaine échéance de chaque contrôle : tu es prévenu " + (r.joursAvant || 30) + " jours avant."));
+  }
 
   if (!r.camions.length){
     corps.append(el("div", { class:"vide" }, el("div", { style:"font-size:44px" }, "🚚"), el("p", {}, tout ? "Aucun camion pour l'instant." : "Aucun camion rattaché à toi ou à ton site : demande à un administrateur.")));
@@ -1308,10 +1349,6 @@ function dessinerEntretien(corps, r){
             (r.sites || []).map(x => el("option", { value:x, selected: x === c.site }, x)));
           sel.onchange = () => maj(c.plaque, "site", sel.value, c.plaque + " : site " + (sel.value || "aucun"));
           return sel; })()),
-      el("label", {}, "Actif",
-        (() => { const sel = el("select", { class:"choix" }, el("option", { value:"1", selected:c.actif }, "Oui"), el("option", { value:"", selected:!c.actif }, "Non (vendu, arrêté…)"));
-          sel.onchange = () => maj(c.plaque, "actif", !!sel.value, c.plaque + (sel.value ? " réactivé" : " désactivé"));
-          return sel; })()),
       el("div", { class:"resp-choix" }, el("span", {}, "Responsables"),
         (r.responsables || []).length ? (() => {
           const cases = r.responsables.map(p => el("label", { class:"case" }, el("input", { type:"checkbox", value:p, checked: c.responsables.some(x => x.toLowerCase() === p.toLowerCase()) }), " " + p));
@@ -1325,7 +1362,17 @@ function dessinerEntretien(corps, r){
       el("div", { class:"ch-tete" }, el("b", { class:"plaque" }, c.plaque), c.actif ? null : el("span", { class:"badge off" }, "Inactif")),
       [c.nom, c.site ? "Site : " + c.site : "", c.responsables.length ? "Responsable" + (c.responsables.length > 1 ? "s" : "") + " : " + c.responsables.join(", ") : ""].filter(Boolean).length
         ? el("div", { class:"note" }, [c.nom, c.site ? "Site : " + c.site : "", c.responsables.length ? "Responsable" + (c.responsables.length > 1 ? "s" : "") + " : " + c.responsables.join(", ") : ""].filter(Boolean).join(" · ")) : null,
-      lignes, reglages));
+      lignes, reglages,
+      el("div", { class:"ch-actions", style:"margin-top:8px" },
+        el("button", { class:"petit-bouton " + (c.actif ? "danger" : "reactiver"), onclick: () => {
+          if (c.actif){ if (confirm("Désactiver " + c.plaque + " ? (vendu, en panne longue…) Il n'est plus proposé pour les tournées et ses contrôles ne sont plus rappelés.")) maj(c.plaque, "actif", false, c.plaque + " désactivé."); }
+          else maj(c.plaque, "actif", true, c.plaque + " réactivé.");
+        } }, c.actif ? "Désactiver" : "Réactiver"),
+        tout ? el("button", { class:"petit-bouton danger", style:"margin-left:8px", onclick: async () => {
+          if (!confirm("Supprimer " + c.plaque + " de la liste des camions ?\n\nLa ligne est effacée de l'onglet Camions (ses dates de contrôle aussi). Pour un camion simplement arrêté, préfère « Désactiver ».")) return;
+          try{ await appelAdmin("supprimerCamion", { plaque:c.plaque }); toast(c.plaque + " supprimé."); recharger(); }
+          catch(e){ erreurAdmin(e); }
+        } }, "Supprimer") : null)));
   }
 }
 
@@ -1340,6 +1387,8 @@ async function voirPreuve(t, a, p){
       el("div", { class:"legende" }, (a.nom || a.code) + " — tournée " + t.tournee + " — " + p.type + (p.signataire ? " par " + p.signataire : "") + (p.heure ? " à " + p.heure : "") + (p.chauffeur ? " — " + p.chauffeur : "") + (p.commentaire ? " — « " + p.commentaire + " »" : "")),
       el("div", { class:"ligne-boutons" },
         r.fichier ? el("a", { href: r.fichier, target:"_blank", rel:"noopener" }, "Ouvrir dans le Drive") : null,
+        /^-?\d/.test(p.position || "") ? el("a", { href: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.position.replace(/\s/g, "")), target:"_blank", rel:"noopener" },
+          "📍 Où était le chauffeur" + (p.distance !== undefined && p.distance !== null ? " (" + (p.distance < 1000 ? p.distance + " m" : (p.distance / 1000).toFixed(1).replace(".", ",") + " km") + ")" : "")) : null,
         el("button", { class:"bouton", onclick: fermer }, "Fermer")),
       el("button", { class:"lien-bouton", style:"color:#fff;margin-top:6px", onclick: async () => {
         if (!confirm("Annuler cette " + (/signature/i.test(p.type) ? "signature" : "photo") + " ?\n\nLe client repasse « à faire » et le chauffeur pourra recommencer. L'image reste archivée dans le Drive, marquée « Annulée ».")) return;
@@ -1445,7 +1494,7 @@ function dessinerChauffeurs(corps, r){
           const v = prompt("Site (dépôt) de " + c.prenom + " :\nex. Lidis Hautefort, Lidis Bordeaux, Lidis Montauban", c.depot || "");
           if (v !== null) modifier(c.prenom, "depot", v.trim(), "Site de " + c.prenom + " : " + (v.trim() || "aucun"));
         } }, "Site"),
-        moi ? null : el("button", { class:"petit-bouton " + (c.actif ? "danger" : ""), onclick: () => {
+        moi ? null : el("button", { class:"petit-bouton " + (c.actif ? "danger" : "reactiver"), onclick: () => {
           if (c.actif){ if (confirm("Désactiver " + c.prenom + " ? Il ne pourra plus se connecter (ses preuves restent).")) modifier(c.prenom, "actif", false, c.prenom + " est désactivé."); }
           else modifier(c.prenom, "actif", true, c.prenom + " est réactivé.");
         } }, c.actif ? "Désactiver" : "Réactiver")),
@@ -1509,6 +1558,7 @@ function demo(action, d){
   const echeances = () => E.camions.filter(c => c.actif).flatMap(c => CONTROLES.map(k => ({ plaque:c.plaque, nom:c.nom, site:c.site, controle:k, date:c.controles[k], jours:jRest(c.controles[k]) })))
     .filter(e => e.jours !== null && e.jours <= 30).sort((a, b) => a.jours - b.jours);
   const tour = k => { const [date, no] = k.split("|"); return { date, tournee:no, chauffeur:E.affect[k] || "", depot:"Lidis Hautefort", vehicule:"TOURNEE " + no, plaque: E.plaques[k] || "",
+    message: E.consignes[k + "|*"] || undefined, messageAuteur: E.consignes[k + "|*"] ? "Martin" : undefined,
     arrets: arrets.map((a, i) => ({ ...a, ordre:i+1, consigne: E.consignes[k + "|" + a.code] || undefined, consigneAuteur: E.consignes[k + "|" + a.code] ? "Martin" : undefined,
       preuves: E.preuves.filter(p => p.date === date && p.tournee === no && p.code === a.code)
       .map(({ image, ...p }) => p) })) }; };
@@ -1528,7 +1578,7 @@ function demo(action, d){
         .map(t => { t.arrets.forEach(a => { const n = (E.notes || {})[a.code]; if (n && n.note){ a.note = n.note; a.noteAuteur = n.auteur; a.noteDate = n.date; } }); return t; }) };
     if (action === "preuve"){
       if (!E.preuves.some(p => p.id === d.id)){
-        E.preuves.push({ id:d.id, date:d.date, tournee:d.tournee, code:d.code, type: d.type === "photo" ? "Client fermé (photo)" : "Signature",
+        E.preuves.push({ id:d.id, date:d.date, tournee:d.tournee, code:d.code, type: d.type === "photo" ? "Photo" : "Signature",
           signataire:d.signataire, commentaire:d.commentaire, chauffeur:c.prenom, palettesDeposees:d.palettesDeposees, palettesRecuperees:d.palettesRecuperees, heure: new Date(d.prisLe).toTimeString().slice(0,5), image:d.image });
         garder();
       }
@@ -1560,6 +1610,7 @@ function demo(action, d){
       if (d.op === "camions") return { ok:true, tout:true, controles:CONTROLES, joursAvant:30, webfleet:false, sites:["Lidis Hautefort", "Lidis Bordeaux", "Lidis Montauban"],
         responsables: E.chauffeurs.filter(x => x.actif && x.role === "responsable").map(x => x.prenom),
         camions: E.camions.map(x => ({ ...x, jours: Object.fromEntries(CONTROLES.map(k => [k, jRest(x.controles[k])])) })) };
+      if (d.op === "supprimerCamion"){ E.camions = E.camions.filter(x => x.plaque !== d.plaque); garder(); return { ok:true }; }
       if (d.op === "ajouterCamion"){ const pl = String(d.plaque || "").toUpperCase(); E.camions.push({ plaque:pl, nom:d.nom || "", site:"", responsables:[], actif:true, controles:{} }); garder(); return { ok:true, plaque:pl }; }
       if (d.op === "webfleet") throw new Error("Dans la démo, Webfleet n'est pas branché.");
       if (d.op === "majCamion"){
