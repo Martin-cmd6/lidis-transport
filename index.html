@@ -1064,13 +1064,32 @@ setInterval(synchroniser, 30000);
 setInterval(() => { if (vue.nom === "tournee") rafraichir(true); }, 5 * 60000);
 
 // hébergée sur transport.lidis.fr : l'appli s'installe et s'ouvre même sans réseau (sw.js).
-// Mises à jour automatiques : à chaque ouverture avec réseau, la dernière version est chargée.
+// La page gardée s'ouvre tout de suite ; la nouvelle version (s'il y en a une) est cherchée derrière, à l'ouverture et
+// à chaque retour dans l'appli, puis appliquée dès que le chauffeur n'est pas en train de faire quelque chose.
 const HORS_LIGNE_POSSIBLE = !DANS_GOOGLE && "serviceWorker" in navigator && location.protocol === "https:";
-if (HORS_LIGNE_POSSIBLE)
-  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
+if (HORS_LIGNE_POSSIBLE){
+  const avaitUnGardien = !!navigator.serviceWorker.controller;
+  let inscription = null;
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { inscription = r; r.update(); }).catch(() => {});
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && inscription) inscription.update().catch(() => {}); });
+  let nouvelle = false;
+  const appliquer = () => {
+    const occupe = vue.enCours || vue.nom === "client" || document.querySelector(".calque") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) || envoiEnCours;
+    if (!occupe){ location.reload(); return true; }
+    return false;
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!avaitUnGardien || nouvelle) return;      // première installation : rien à recharger
+    nouvelle = true;
+    if (appliquer()) return;
+    // occupé (signature, photo…) : on attend qu'il ait fini, ou qu'il touche le bandeau
+    toast("Nouvelle version prête : elle s'installera dès que tu auras fini.");
+    const t = setInterval(() => { if (appliquer()) clearInterval(t); }, 5000);
+  });
+}
 
 // Pied de page : qui est connecté, quelle version, et si l'appli marche sans réseau
-const VERSION_APPLI = "1.7";
+const VERSION_APPLI = "1.8";
 function majPied(){
   const pied = document.getElementById("pied"); if (!pied) return;
   const morceaux = [];
@@ -1120,10 +1139,10 @@ const appelAdmin = (op, d = {}) => {
   return p;
 };
 // les 3 onglets en un seul aller-retour, en arrière-plan (au plus une fois par minute, sauf après une modification)
-let prechargement = null;
+let prechargement = null, relireApres = false;
 function precharger(force){
   if (!session || !session.admin) return Promise.resolve();
-  if (prechargement) return prechargement;
+  if (prechargement){ if (force) relireApres = true; return prechargement; }
   const manque = !memoAdmin.chauffeurs || !memoAdmin.camions || !memoAdmin["t|" + (adminDate || "")];
   if (!force && !manque && Date.now() - (memoAdmin.__frais || 0) < 60000) return Promise.resolve();
   const date = adminDate;
@@ -1147,6 +1166,7 @@ function precharger(force){
     }
   }).catch(e => { if (estDeconnexion(e)) erreurAdmin(e); }).finally(() => {
     prechargement = null;
+    if (relireApres){ relireApres = false; setTimeout(() => precharger(true), 0); }
     const c = document.querySelector("#corps-admin");
     if (c && memoAdmin.__frais){ c.classList.remove("perime"); c.querySelectorAll(".maj-en-cours").forEach(x => x.remove()); }
   });
@@ -1249,15 +1269,12 @@ function dessinerTournees(corps, r){
       r.chauffeurs.map(p => el("option", { value:p, selected: p.toLowerCase() === String(t.chauffeur).toLowerCase() }, p)),
       t.chauffeur && !r.chauffeurs.some(p => p.toLowerCase() === t.chauffeur.toLowerCase()) ? el("option", { value:t.chauffeur, selected:true }, t.chauffeur + " (désactivé)") : null);
     choix.onchange = async () => {
+      // affiché tout de suite ; envoyé à Google derrière ; remis comme avant si Google refuse
       const avant = t.chauffeur, apres = choix.value;
-      choix.disabled = true;
-      try{
-        await appelAdmin("affecter", { date:t.date, tournee:t.tournee, chauffeur:apres });
-        t.chauffeur = apres;
-        choix.classList.toggle("vide-ch", !apres);
-        toast(apres ? "Tournée " + t.tournee + " → " + apres + ". Son appli est à jour." : "Tournée " + t.tournee + " : plus de chauffeur.");
-      }catch(e){ choix.value = avant; erreurAdmin(e); }
-      choix.disabled = false;
+      t.chauffeur = apres; choix.classList.toggle("vide-ch", !apres); ecrire(CLE_ADMIN, memoAdmin);
+      toast(apres ? "Tournée " + t.tournee + " → " + apres + "." : "Tournée " + t.tournee + " : plus de chauffeur.");
+      try{ await appelAdmin("affecter", { date:t.date, tournee:t.tournee, chauffeur:apres }); }
+      catch(e){ t.chauffeur = avant; choix.value = avant || ""; choix.classList.toggle("vide-ch", !avant); ecrire(CLE_ADMIN, memoAdmin); erreurAdmin(e); }
     };
     // camion de la tournée : choisi la veille par le responsable
     const camions = r.camions || [];
@@ -1267,13 +1284,10 @@ function dessinerTournees(corps, r){
       t.plaque && !camions.some(c => c.plaque === t.plaque) ? el("option", { value:t.plaque, selected:true }, "🚚 " + t.plaque) : null);
     choixCamion.onchange = async () => {
       const avant = t.plaque || "", apres = choixCamion.value;
-      choixCamion.disabled = true;
-      try{
-        const x = await appelAdmin("camion", { date:t.date, tournee:t.tournee, plaque:apres });
-        t.plaque = x.plaque; choixCamion.classList.toggle("vide-ch", !apres);
-        toast(apres ? "Tournée " + t.tournee + " : camion " + x.plaque + "." : "Tournée " + t.tournee + " : plus de camion.");
-      }catch(e){ choixCamion.value = avant; erreurAdmin(e); }
-      choixCamion.disabled = false;
+      t.plaque = apres; choixCamion.classList.toggle("vide-ch", !apres); ecrire(CLE_ADMIN, memoAdmin);
+      toast(apres ? "Tournée " + t.tournee + " : camion " + apres + "." : "Tournée " + t.tournee + " : plus de camion.");
+      try{ const x = await appelAdmin("camion", { date:t.date, tournee:t.tournee, plaque:apres }); t.plaque = x.plaque; }
+      catch(e){ t.plaque = avant; choixCamion.value = avant; choixCamion.classList.toggle("vide-ch", !avant); ecrire(CLE_ADMIN, memoAdmin); erreurAdmin(e); }
     };
     const liste = el("div", { class: adminOuvertes[cle] ? "" : "cache" });
     t.arrets.forEach((a, i) => {
